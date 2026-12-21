@@ -104,8 +104,8 @@ class ReviewRepository:
                 select(Finding)
                 .where(Finding.id == finding_id)
                 .with_for_update()
+                .execution_options(populate_existing=True)
             )
-
             finding = db.scalars(finding_statement).one_or_none()
 
             if finding is None:

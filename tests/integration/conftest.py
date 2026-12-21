@@ -89,3 +89,17 @@ def db_session(
             outer_transaction.rollback()
 
         connection.close()
+
+
+@pytest.fixture
+def independent_session_factory(
+    test_engine,
+    create_test_tables,
+):
+    """Create independent PostgreSQL sessions for concurrency tests."""
+
+    return sessionmaker(
+        bind=test_engine,
+        autoflush=False,
+        expire_on_commit=False,
+    )
