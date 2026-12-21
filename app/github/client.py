@@ -168,3 +168,38 @@ class GitHubClient:
             page += 1
 
         return files
+
+    async def create_pull_request_review(
+        self,
+        owner: str,
+        repo: str,
+        pull_number: int,
+        commit_id: str,
+        body: str,
+        comments: list[dict[str, Any]],
+    ) -> dict[str, Any]:
+        """Publish inline comments as a GitHub pull request review."""
+
+        owner = quote(owner, safe="")
+        repo = quote(repo, safe="")
+
+        payload = {
+            "commit_id": commit_id,
+            "body": body,
+            "event": "COMMENT",
+            "comments": comments,
+        }
+
+        result = await self._request(
+            "POST",
+            f"/repos/{owner}/{repo}/pulls/{pull_number}/reviews",
+            json=payload,
+        )
+
+        if not isinstance(result, dict):
+            raise GitHubAPIError(
+                status_code=502,
+                message="Unexpected response while publishing PR review.",
+            )
+
+        return result

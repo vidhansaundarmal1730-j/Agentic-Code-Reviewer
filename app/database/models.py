@@ -9,6 +9,7 @@ from sqlalchemy import (
     Integer,
     String,
     Text,
+    text,
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -51,6 +52,11 @@ class Review(Base):
         nullable=False,
     )
 
+    head_sha: Mapped[str | None] = mapped_column(
+        String(40),
+        nullable=True,
+    )
+
     findings_count: Mapped[int] = mapped_column(
         Integer,
         default=0,
@@ -75,7 +81,7 @@ class Review(Base):
 
 
 class Finding(Base):
-    """Store individual code review findings."""
+    """Store individual code review findings and approval status."""
 
     __tablename__ = "findings"
 
@@ -155,6 +161,30 @@ class Finding(Base):
         Boolean,
         default=True,
         nullable=False,
+    )
+
+    approval_status: Mapped[str] = mapped_column(
+        String(20),
+        default="pending",
+        server_default=text("'pending'"),
+        nullable=False,
+    )
+
+    published: Mapped[bool] = mapped_column(
+        Boolean,
+        default=False,
+        server_default=text("false"),
+        nullable=False,
+    )
+
+    published_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+    )
+
+    github_review_id: Mapped[int | None] = mapped_column(
+        Integer,
+        nullable=True,
     )
 
     review: Mapped["Review"] = relationship(

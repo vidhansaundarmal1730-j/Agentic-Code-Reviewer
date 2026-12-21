@@ -1,4 +1,6 @@
 
+import asyncio
+
 import httpx
 import pytest
 
@@ -24,12 +26,7 @@ def test_github_authentication_headers() -> None:
         assert github.client.headers["Accept"] == "application/vnd.github+json"
         assert github.client.headers["User-Agent"] == "Agentic-Code-Reviewer"
     finally:
-        # Run the async cleanup separately below.
-        pass
-
-    import asyncio
-
-    asyncio.run(github.close())
+        asyncio.run(github.close())
 
 
 @pytest.mark.asyncio
@@ -214,6 +211,105 @@ async def test_pull_request_files_pagination() -> None:
         assert len(result) == 101
         assert requested_pages == [1, 2]
         assert result[-1]["filename"] == "file_100.py"
+    finally:
+        await github.close()
+        await client.aclose()
+
+
+@pytest.mark.asyncio
+async def test_create_pull_request_review() -> None:
+    """Test successful creation of a GitHub pull request review."""
+    expected_commit = "a" * 40
+    expected_comments = [
+        {
+            "path": "app/main.py",
+            "line": 15,
+            "side": "RIGHT",
+            "body": "Potential bug: validate the input before processing.",
+        },
+        {
+            "path": "app/utils.py",
+            "line": 28,
+            "side": "RIGHT",
+            "start_line": 25,
+            "start_side": "RIGHT",
+            "body": "Potential security issue: validate this range.",
+        },
+    ]
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        assert request.method == "POST"
+        assert (
+            request.url.path
+            == "/repos/octocat/Hello-World/pulls/1/reviews"
+        )
+
+        payload = request.read()
+        import json
+
+        data = json.loads(payload)
+
+        assert data["commit_id"] == expected_commit
+        assert data["event"] == "COMMENT"
+        assert data["body"] == "AI-assisted code review."
+        assert data["comments"] == expected_comments
+
+        return httpx.Response(
+            200,
+            json={
+                "id": 456,
+                "state": "COMMENTED",
+                "commit_id": expected_commit,
+            },
+        )
+
+    client = create_mock_client(httpx.MockTransport(handler))
+    github = GitHubClient(token="test-token", client=client)
+
+    try:
+        result = await github.create_pull_request_review(
+            owner="octocat",
+            repo="Hello-World",
+            pull_number=1,
+            commit_id=expected_commit,
+            body="AI-assisted code review.",
+            comments=expected_comments,
+        )
+
+        assert result["id"] == 456
+        assert result["state"] == "COMMENTED"
+        assert result["commit_id"] == expected_commit
+    finally:
+        await github.close()
+        await client.aclose()
+
+
+@pytest.mark.asyncio
+async def test_create_pull_request_review_unexpected_response() -> None:
+    """Test handling of an unexpected review creation response."""
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200,
+            json=["unexpected", "response"],
+        )
+
+    client = create_mock_client(httpx.MockTransport(handler))
+    github = GitHubClient(token="test-token", client=client)
+
+    try:
+        with pytest.raises(GitHubAPIError) as exc_info:
+            await github.create_pull_request_review(
+                owner="octocat",
+                repo="Hello-World",
+                pull_number=1,
+                commit_id="a" * 40,
+                body="Test review.",
+                comments=[],
+            )
+
+        assert exc_info.value.status_code == 502
+        assert "Unexpected response" in exc_info.value.message
     finally:
         await github.close()
         await client.aclose()

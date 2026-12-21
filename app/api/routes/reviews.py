@@ -1,4 +1,4 @@
-
+import json
 import logging
 
 from fastapi import APIRouter, Depends, HTTPException, Query
@@ -14,11 +14,18 @@ from app.github.repository_manager import (
 )
 from app.repositories.review_repository import ReviewRepository
 from app.schemas.review import (
+    FindingApprovalRequest,
+    FindingApprovalResponse,
+    PublishReviewResponse,
     PullRequestReviewRequest,
     PullRequestReviewResponse,
     ReviewDetailResponse,
     ReviewHistoryItem,
     ReviewHistoryResponse,
+)
+from app.services.publishing_service import (
+    PublishingService,
+    PublishingServiceError,
 )
 from app.services.review_service import (
     ReviewService,
@@ -67,6 +74,8 @@ async def review_github_pull_request(
                     detail="Pull request head repository is unavailable.",
                 )
 
+            head_sha = pr_data["head"]["sha"]
+
             context = build_pr_context(pr_data, files)
 
             repository_manager = RepositoryManager()
@@ -74,7 +83,7 @@ async def review_github_pull_request(
             async with repository_manager.checkout(
                 request.owner,
                 request.repo,
-                pr_data["head"]["sha"],
+                head_sha,
             ) as repo_root:
                 service = ReviewService()
                 result = await service.review(context, repo_root)
@@ -86,6 +95,7 @@ async def review_github_pull_request(
             pull_request_title=pr_data["title"],
             base_branch=pr_data["base"]["ref"],
             head_branch=pr_data["head"]["ref"],
+            head_sha=head_sha,
             review_result=result,
         )
 
@@ -102,6 +112,9 @@ async def review_github_pull_request(
                 for finding in result.findings
             ],
         )
+
+    except HTTPException:
+        raise
 
     except GitHubAPIError as exc:
         raise HTTPException(
@@ -126,6 +139,91 @@ async def review_github_pull_request(
         raise HTTPException(
             status_code=500,
             detail="Review completed, but saving it to the database failed.",
+        ) from exc
+
+
+@router.patch(
+    "/findings/{finding_id}/approval",
+    response_model=FindingApprovalResponse,
+)
+def update_finding_approval(
+    finding_id: int,
+    request: FindingApprovalRequest,
+    db: Session = Depends(get_db),  # noqa: B008
+) -> FindingApprovalResponse:
+    """Approve or reject an individual review finding."""
+
+    try:
+        finding = review_repository.update_finding_approval(
+            db=db,
+            finding_id=finding_id,
+            approval_status=request.approval_status,
+        )
+
+        if finding is None:
+            raise HTTPException(
+                status_code=404,
+                detail="Finding not found.",
+            )
+
+        return FindingApprovalResponse(
+            finding_id=finding.id,
+            approval_status=finding.approval_status,
+            published=finding.published,
+            message=f"Finding {request.approval_status} successfully.",
+        )
+
+    except HTTPException:
+        raise
+
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=409,
+            detail=str(exc),
+        ) from exc
+
+    except SQLAlchemyError as exc:
+        logger.exception("Failed to update finding approval")
+        raise HTTPException(
+            status_code=500,
+            detail="Could not update finding approval.",
+        ) from exc
+
+
+@router.post(
+    "/{review_id}/publish",
+    response_model=PublishReviewResponse,
+)
+async def publish_approved_findings(
+    review_id: int,
+    db: Session = Depends(get_db),  # noqa: B008
+) -> PublishReviewResponse:
+    """Publish human-approved findings as GitHub PR review comments."""
+
+    try:
+        service = PublishingService()
+
+        result = await service.publish(
+            db=db,
+            review_id=review_id,
+        )
+
+        return PublishReviewResponse(**result)
+
+    except PublishingServiceError as exc:
+        raise HTTPException(
+            status_code=exc.status_code,
+            detail=exc.message,
+        ) from exc
+
+    except SQLAlchemyError as exc:
+        logger.exception(
+            "Database error while publishing review %s",
+            review_id,
+        )
+        raise HTTPException(
+            status_code=500,
+            detail="Database error occurred during publication.",
         ) from exc
 
 
@@ -213,7 +311,7 @@ def get_review_details(
                     "title": finding.title,
                     "category": finding.category,
                     "source": finding.source,
-                    "sources": finding.sources,
+                    "sources": json.loads(finding.sources),
                     "severity": finding.severity,
                     "confidence": finding.confidence,
                     "file_path": finding.file_path,
@@ -223,10 +321,20 @@ def get_review_details(
                     "evidence": finding.evidence,
                     "recommendation": finding.recommendation,
                     "is_actionable": finding.is_actionable,
+                    "approval_status": finding.approval_status,
+                    "published": finding.published,
+                    "published_at": (
+                        finding.published_at.isoformat()
+                        if finding.published_at
+                        else None
+                    ),
                 }
                 for finding in review.findings
             ],
         )
+
+    except HTTPException:
+        raise
 
     except SQLAlchemyError as exc:
         logger.exception("Failed to retrieve review details")

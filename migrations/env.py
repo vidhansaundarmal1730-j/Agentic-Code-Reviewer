@@ -1,9 +1,9 @@
-
 from logging.config import fileConfig
 
 from alembic import context
 
 from app.config import get_settings
+from app.database import models  # noqa: F401
 from app.database.session import Base, engine
 
 config = context.config
@@ -11,7 +11,7 @@ config = context.config
 if config.config_file_name is not None:
     fileConfig(config.config_file_name)
 
-# Importing models above registers their tables with Base.metadata.
+# Model import registers Review and Finding with Base.metadata.
 target_metadata = Base.metadata
 
 # Load the database URL securely from application settings.

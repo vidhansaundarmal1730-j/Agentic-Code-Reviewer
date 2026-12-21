@@ -1,4 +1,6 @@
 
+from typing import Literal
+
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 
@@ -34,6 +36,30 @@ class PullRequestReviewResponse(BaseModel):
     findings_count: int
     review_summary: str
     findings: list[dict]
+
+
+class FindingApprovalRequest(BaseModel):
+    """Request model for approving or rejecting a finding."""
+
+    approval_status: Literal["approved", "rejected"]
+
+
+class FindingApprovalResponse(BaseModel):
+    """Response model after updating finding approval."""
+
+    finding_id: int
+    approval_status: Literal["pending", "approved", "rejected"]
+    published: bool
+    message: str
+
+
+class PublishReviewResponse(BaseModel):
+    """Response model after publishing approved findings to GitHub."""
+
+    review_id: int
+    github_review_id: int
+    published_count: int
+    message: str
 
 
 class ReviewHistoryItem(BaseModel):

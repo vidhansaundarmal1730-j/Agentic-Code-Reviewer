@@ -9,10 +9,8 @@ version = "0.1.0"
 description = "An agentic AI system for automated GitHub pull request code reviews."
 readme = "README.md"
 requires-python = ">=3.12,<3.13"
-license = { text = "MIT" }
-authors = [
-    { name = "Project Author" }
-]
+ license = "MIT"
+
 dependencies = [
     "fastapi>=0.115.0",
     "uvicorn[standard]>=0.34.0",
@@ -34,9 +32,8 @@ dev = [
     "pytest-asyncio>=0.25.0",
     "pytest-cov>=6.0.0",
     "ruff>=0.8.0",
-    "bandit>=1.8.0",
     "bandit>=1.9.4",
-"semgrep>=1.190.0"
+    "semgrep>=1.190.0"
 ]
 
 [tool.setuptools.packages.find]
@@ -55,4 +52,3 @@ target-version = "py312"
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "B", "UP"]
-

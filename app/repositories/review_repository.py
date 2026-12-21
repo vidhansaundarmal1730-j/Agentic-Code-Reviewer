@@ -1,5 +1,6 @@
 
 import json
+from datetime import UTC, datetime
 
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
@@ -19,6 +20,7 @@ class ReviewRepository:
         pull_request_title: str,
         base_branch: str,
         head_branch: str,
+        head_sha: str,
         review_result: CodeReviewResult,
     ) -> Review:
         """Save a review and its findings in one transaction."""
@@ -29,6 +31,7 @@ class ReviewRepository:
             pull_request_title=pull_request_title,
             base_branch=base_branch,
             head_branch=head_branch,
+            head_sha=head_sha,
             findings_count=len(review_result.findings),
             review_summary=review_result.summary,
         )
@@ -55,6 +58,8 @@ class ReviewRepository:
                     evidence=item.evidence,
                     recommendation=item.recommendation,
                     is_actionable=item.is_actionable,
+                    approval_status="pending",
+                    published=False,
                 )
 
                 db.add(finding)
@@ -63,6 +68,126 @@ class ReviewRepository:
             db.refresh(review)
 
             return review
+
+        except Exception:
+            db.rollback()
+            raise
+
+    @staticmethod
+    def update_finding_approval(
+        db: Session,
+        finding_id: int,
+        approval_status: str,
+    ) -> Finding | None:
+        """Update approval status while locking the parent review."""
+
+        try:
+            finding = db.get(Finding, finding_id)
+
+            if finding is None:
+                return None
+
+            # Acquire the same parent-review lock used by publication.
+            review_statement = (
+                select(Review)
+                .where(Review.id == finding.review_id)
+                .with_for_update()
+            )
+
+            review = db.scalars(review_statement).one_or_none()
+
+            if review is None:
+                return None
+
+            # Reload the finding after acquiring the parent lock.
+            finding_statement = (
+                select(Finding)
+                .where(Finding.id == finding_id)
+                .with_for_update()
+            )
+
+            finding = db.scalars(finding_statement).one_or_none()
+
+            if finding is None:
+                return None
+
+            if finding.published:
+                raise ValueError(
+                    "Published findings cannot have their approval changed."
+                )
+
+            finding.approval_status = approval_status
+
+            db.commit()
+            db.refresh(finding)
+
+            return finding
+
+        except Exception:
+            db.rollback()
+            raise
+
+    @staticmethod
+    def get_approved_unpublished_findings(
+        db: Session,
+        review_id: int,
+    ) -> list[Finding]:
+        """Retrieve approved findings that have not been published."""
+
+        statement = (
+            select(Finding)
+            .where(
+                Finding.review_id == review_id,
+                Finding.approval_status == "approved",
+                Finding.published.is_(False),
+            )
+            .order_by(Finding.id.asc())
+        )
+
+        return list(db.scalars(statement).all())
+
+    @staticmethod
+    def mark_findings_published(
+        db: Session,
+        finding_ids: list[int],
+        github_review_id: int,
+    ) -> int:
+        """Atomically mark all eligible findings as published."""
+
+        if not finding_ids:
+            return 0
+
+        try:
+            unique_finding_ids = set(finding_ids)
+
+            statement = (
+                select(Finding)
+                .where(
+                    Finding.id.in_(unique_finding_ids),
+                    Finding.approval_status == "approved",
+                    Finding.published.is_(False),
+                )
+                .with_for_update()
+            )
+
+            findings = list(db.scalars(statement).all())
+
+            # Do not commit a partial publication record.
+            if len(findings) != len(unique_finding_ids):
+                raise ValueError(
+                    "Not all requested findings are approved and unpublished."
+                )
+
+            published_at = datetime.now(UTC)
+
+            for finding in findings:
+                finding.published = True
+                finding.published_at = published_at
+                finding.github_review_id = github_review_id
+
+            db.commit()
+
+            return len(findings)
 
         except Exception:
             db.rollback()
@@ -100,6 +225,21 @@ class ReviewRepository:
 
         statement = select(Review).where(
             Review.id == review_id
+        )
+
+        return db.scalars(statement).unique().one_or_none()
+
+    @staticmethod
+    def get_review_by_id_for_update(
+        db: Session,
+        review_id: int,
+    ) -> Review | None:
+        """Lock a review row to prevent concurrent publication."""
+
+        statement = (
+            select(Review)
+            .where(Review.id == review_id)
+            .with_for_update()
         )
 
         return db.scalars(statement).unique().one_or_none()
