@@ -27,17 +27,26 @@ class BugReviewer:
 
         try:
             response = await self.gemini_client.generate(prompt)
-
             cleaned_response = response.strip()
 
             if cleaned_response.startswith("```"):
-                cleaned_response = cleaned_response.removeprefix(
-                    "```json"
-                ).removeprefix("```").removesuffix("```").strip()
+                cleaned_response = (
+                    cleaned_response.removeprefix("```json")
+                    .removeprefix("```")
+                    .removesuffix("```")
+                    .strip()
+                )
 
-            return CodeReviewResult.model_validate_json(
+            result = CodeReviewResult.model_validate_json(
                 cleaned_response
             )
+
+            self._validate_finding_locations(result, pr_context)
+
+            return result
+
+        except BugReviewerError:
+            raise
 
         except (ValidationError, ValueError) as exc:
             raise BugReviewerError(
@@ -48,6 +57,41 @@ class BugReviewer:
             raise BugReviewerError(
                 "Bug review failed."
             ) from exc
+
+    @staticmethod
+    def _validate_finding_locations(
+        result: CodeReviewResult,
+        pr_context: dict,
+    ) -> None:
+        """Ensure every finding points to an added line in the PR."""
+
+        added_lines_by_file = {
+            file_data["filename"]: {
+                line["line_number"]
+                for line in file_data.get("added_lines", [])
+            }
+            for file_data in pr_context.get("files", [])
+        }
+
+        for finding in result.findings:
+            added_lines = added_lines_by_file.get(
+                finding.file_path
+            )
+
+            if added_lines is None:
+                raise BugReviewerError(
+                    f"Finding references an unchanged or unknown file: "
+                    f"{finding.file_path}"
+                )
+
+            if not any(
+                finding.line_start <= line <= finding.line_end
+                for line in added_lines
+            ):
+                raise BugReviewerError(
+                    f"Finding does not reference an added line: "
+                    f"{finding.file_path}:{finding.line_start}"
+                )
 
     @staticmethod
     def _build_prompt(pr_context: dict) -> str:

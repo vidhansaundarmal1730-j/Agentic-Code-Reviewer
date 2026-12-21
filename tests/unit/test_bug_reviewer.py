@@ -58,8 +58,16 @@ def sample_context():
             "number": 1,
             "title": "Test PR",
         },
-        "files": [],
-        "total_files": 0,
+        "files": [
+            {
+                "filename": "app/example.py",
+                "added_lines": [
+                    {"line_number": 10, "content": "value = obj.name"},
+                    {"line_number": 12, "content": "print(value)"},
+                ],
+            }
+        ],
+        "total_files": 1,
     }
 
 
@@ -117,4 +125,41 @@ async def test_review_handles_gemini_failure(sample_context):
     )
 
     with pytest.raises(BugReviewerError):
+        await reviewer.review(sample_context)
+
+
+@pytest.mark.asyncio
+async def test_review_rejects_unknown_file(
+    valid_response,
+    sample_context,
+):
+    response = json.loads(valid_response)
+    response["findings"][0]["file_path"] = "app/unknown.py"
+
+    reviewer = BugReviewer(
+        gemini_client=FakeGeminiClient(
+            response=json.dumps(response)
+        )
+    )
+
+    with pytest.raises(BugReviewerError, match="unknown file"):
+        await reviewer.review(sample_context)
+
+
+@pytest.mark.asyncio
+async def test_review_rejects_unchanged_line(
+    valid_response,
+    sample_context,
+):
+    response = json.loads(valid_response)
+    response["findings"][0]["line_start"] = 20
+    response["findings"][0]["line_end"] = 22
+
+    reviewer = BugReviewer(
+        gemini_client=FakeGeminiClient(
+            response=json.dumps(response)
+        )
+    )
+
+    with pytest.raises(BugReviewerError, match="added line"):
         await reviewer.review(sample_context)
