@@ -17,6 +17,14 @@ COPY app/ ./app/
 COPY migrations/ ./migrations/
 COPY alembic.ini ./
 
+# Create a dedicated non-root application user
+RUN groupadd --system app && \
+    useradd --system --gid app --create-home --home-dir /app app && \
+    chown -R app:app /app
+
+# Run the application without root privileges
+USER app
+
 # API port
 EXPOSE 8000
 
