@@ -23,7 +23,9 @@ dependencies = [
     "sqlalchemy>=2.0.36",
     "psycopg[binary]>=3.2.3",
     "alembic>=1.14.0",
-    "structlog>=24.4.0"
+    "structlog>=24.4.0",
+    "bandit>=1.9.4",
+    "semgrep>=1.190.0"
 ]
 
 [project.optional-dependencies]
@@ -31,9 +33,7 @@ dev = [
     "pytest>=8.3.4",
     "pytest-asyncio>=0.25.0",
     "pytest-cov>=6.0.0",
-    "ruff>=0.8.0",
-    "bandit>=1.9.4",
-    "semgrep>=1.190.0"
+    "ruff>=0.8.0"
 ]
 
 [tool.setuptools.packages.find]
