@@ -1,4 +1,5 @@
 import asyncio
+import logging
 from pathlib import Path
 
 from app.agents.bug_reviewer import BugReviewer
@@ -6,6 +7,8 @@ from app.analysis.bandit_runner import BanditRunner
 from app.analysis.finding_aggregator import FindingAggregator
 from app.analysis.semgrep_runner import SemgrepRunner
 from app.schemas.findings import CodeFinding, CodeReviewResult
+
+logger = logging.getLogger(__name__)
 
 
 class ReviewServiceError(Exception):
@@ -94,8 +97,13 @@ class ReviewService:
             raise
 
         except Exception as exc:
+            logger.exception(
+                "Pull request review pipeline failed"
+            )
+
             raise ReviewServiceError(
-                "The pull request review pipeline failed."
+                f"The pull request review pipeline failed: "
+                f"{type(exc).__name__}: {exc}"
             ) from exc
 
     @staticmethod

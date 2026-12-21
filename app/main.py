@@ -1,6 +1,6 @@
-
 from fastapi import FastAPI
 
+from app.api.routes.reviews import router as reviews_router
 from app.config import get_settings
 
 settings = get_settings()
@@ -10,6 +10,8 @@ app = FastAPI(
     description="An agentic AI-powered GitHub pull request code reviewer.",
     version="0.1.0",
 )
+
+app.include_router(reviews_router)
 
 
 @app.get("/")
