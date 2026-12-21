@@ -99,7 +99,13 @@ class GitHubClient:
         if response.status_code == 204:
             return None
 
-        return response.json()
+        try:
+            return response.json()
+        except ValueError as exc:
+            raise GitHubAPIError(
+                status_code=502,
+                message="Unexpected response from GitHub API: invalid JSON.",
+            ) from exc
 
     async def get_repository(
         self,

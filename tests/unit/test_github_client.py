@@ -1,5 +1,6 @@
 
 import asyncio
+import json
 
 import httpx
 import pytest
@@ -120,7 +121,11 @@ async def test_list_pull_request_files() -> None:
     github = GitHubClient(token="test-token", client=client)
 
     try:
-        result = await github.list_pull_request_files("octocat", "Hello-World", 1)
+        result = await github.list_pull_request_files(
+            "octocat",
+            "Hello-World",
+            1,
+        )
 
         assert len(result) == 2
         assert result[0]["filename"] == "app/main.py"
@@ -206,7 +211,11 @@ async def test_pull_request_files_pagination() -> None:
     github = GitHubClient(token="test-token", client=client)
 
     try:
-        result = await github.list_pull_request_files("octocat", "Hello-World", 1)
+        result = await github.list_pull_request_files(
+            "octocat",
+            "Hello-World",
+            1,
+        )
 
         assert len(result) == 101
         assert requested_pages == [1, 2]
@@ -239,15 +248,11 @@ async def test_create_pull_request_review() -> None:
 
     def handler(request: httpx.Request) -> httpx.Response:
         assert request.method == "POST"
-        assert (
-            request.url.path
-            == "/repos/octocat/Hello-World/pulls/1/reviews"
+        assert request.url.path == (
+            "/repos/octocat/Hello-World/pulls/1/reviews"
         )
 
-        payload = request.read()
-        import json
-
-        data = json.loads(payload)
+        data = json.loads(request.read())
 
         assert data["commit_id"] == expected_commit
         assert data["event"] == "COMMENT"
@@ -306,6 +311,64 @@ async def test_create_pull_request_review_unexpected_response() -> None:
                 commit_id="a" * 40,
                 body="Test review.",
                 comments=[],
+            )
+
+        assert exc_info.value.status_code == 502
+        assert "Unexpected response" in exc_info.value.message
+    finally:
+        await github.close()
+        await client.aclose()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "response_content",
+    [b"", b"not-valid-json"],
+)
+async def test_invalid_github_json_response(
+    response_content: bytes,
+) -> None:
+    """Test handling of empty or malformed JSON responses."""
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200,
+            content=response_content,
+        )
+
+    client = create_mock_client(httpx.MockTransport(handler))
+    github = GitHubClient(token="test-token", client=client)
+
+    try:
+        with pytest.raises(GitHubAPIError) as exc_info:
+            await github.get_repository("octocat", "Hello-World")
+
+        assert exc_info.value.status_code == 502
+        assert "invalid JSON" in exc_info.value.message
+    finally:
+        await github.close()
+        await client.aclose()
+
+
+@pytest.mark.asyncio
+async def test_list_pull_request_files_unexpected_response() -> None:
+    """Test handling of an unexpected response while retrieving PR files."""
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200,
+            json={"message": "Unexpected object"},
+        )
+
+    client = create_mock_client(httpx.MockTransport(handler))
+    github = GitHubClient(token="test-token", client=client)
+
+    try:
+        with pytest.raises(GitHubAPIError) as exc_info:
+            await github.list_pull_request_files(
+                "octocat",
+                "Hello-World",
+                1,
             )
 
         assert exc_info.value.status_code == 502
