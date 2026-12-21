@@ -1,6 +1,10 @@
+import logging
+
 from google import genai
 
 from app.config import get_settings
+
+logger = logging.getLogger(__name__)
 
 
 class GeminiClientError(Exception):
@@ -43,7 +47,9 @@ class GeminiClient:
         )
 
         if not model:
-            raise GeminiClientError("Selected Gemini model is not configured.")
+            raise GeminiClientError(
+                "Selected Gemini model is not configured."
+            )
 
         try:
             response = await self.client.aio.models.generate_content(
@@ -52,7 +58,9 @@ class GeminiClient:
             )
 
             if not response.text:
-                raise GeminiClientError("Gemini returned an empty response.")
+                raise GeminiClientError(
+                    "Gemini returned an empty response."
+                )
 
             return response.text
 
@@ -60,6 +68,11 @@ class GeminiClient:
             raise
 
         except Exception as exc:
+            logger.exception(
+                "Gemini API request failed using model: %s",
+                model,
+            )
+
             raise GeminiClientError(
-                f"Gemini request failed: {type(exc).__name__}"
+                f"Gemini request failed: {type(exc).__name__}: {exc}"
             ) from exc

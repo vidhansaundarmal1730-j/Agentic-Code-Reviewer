@@ -1,4 +1,5 @@
-from pydantic import BaseModel, Field, field_validator
+
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 
 class PullRequestReviewRequest(BaseModel):
@@ -32,4 +33,35 @@ class PullRequestReviewResponse(BaseModel):
     head_branch: str
     findings_count: int
     review_summary: str
+    findings: list[dict]
+
+
+class ReviewHistoryItem(BaseModel):
+    """Response model for one review in history."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    repository: str
+    pull_number: int
+    pull_request_title: str
+    base_branch: str
+    head_branch: str
+    findings_count: int
+    review_summary: str
+    created_at: str
+
+
+class ReviewHistoryResponse(BaseModel):
+    """Response model for paginated review history."""
+
+    total: int
+    page: int
+    page_size: int
+    reviews: list[ReviewHistoryItem]
+
+
+class ReviewDetailResponse(ReviewHistoryItem):
+    """Response model for one review with its findings."""
+
     findings: list[dict]

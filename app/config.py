@@ -35,10 +35,7 @@ class Settings(BaseSettings):
     github_webhook_secret: SecretStr | None = None
 
     # Database
-    database_url: str = (
-        "postgresql+psycopg://postgres:password@localhost:5432/"
-        "agentic_code_reviewer"
-    )
+    database_url: SecretStr
 
     # Observability
     langsmith_tracing: bool = False

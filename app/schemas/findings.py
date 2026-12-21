@@ -18,9 +18,18 @@ class FindingSeverity(StrEnum):
     LOW = "low"
 
 
+class FindingSource(StrEnum):
+    GEMINI = "gemini"
+    BANDIT = "bandit"
+    SEMGREP = "semgrep"
+    UNKNOWN = "unknown"
+
+
 class CodeFinding(BaseModel):
     title: str = Field(min_length=5, max_length=200)
     category: FindingCategory
+    source: FindingSource = FindingSource.UNKNOWN
+    sources: list[FindingSource] = Field(default_factory=list)
     severity: FindingSeverity
     confidence: float = Field(ge=0.0, le=1.0)
     file_path: str = Field(min_length=1)
@@ -37,6 +46,10 @@ class CodeFinding(BaseModel):
             raise ValueError(
                 "line_end cannot be smaller than line_start"
             )
+
+        if not self.sources:
+            self.sources = [self.source]
+
         return self
 
 

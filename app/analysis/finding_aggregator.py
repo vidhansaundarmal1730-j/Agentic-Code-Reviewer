@@ -1,3 +1,4 @@
+
 from pathlib import Path
 
 from app.schemas.findings import (
@@ -134,6 +135,10 @@ class FindingAggregator:
             second.confidence,
         )
 
+        merged_sources = list(
+            dict.fromkeys(first.sources + second.sources)
+        )
+
         return first.model_copy(
             update={
                 "severity": severity,
@@ -149,5 +154,6 @@ class FindingAggregator:
                 "is_actionable": (
                     first.is_actionable or second.is_actionable
                 ),
+                "sources": merged_sources,
             }
         )

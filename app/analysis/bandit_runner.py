@@ -7,6 +7,7 @@ from app.schemas.findings import (
     CodeFinding,
     FindingCategory,
     FindingSeverity,
+    FindingSource,
 )
 
 
@@ -109,6 +110,7 @@ class BanditRunner:
                 "Bandit security finding",
             ),
             category=FindingCategory.SECURITY,
+            source=FindingSource.BANDIT,
             severity=severity,
             confidence=confidence,
             file_path=issue.get("filename", "unknown"),

@@ -4,7 +4,10 @@ import json
 from pydantic import ValidationError
 
 from app.llm.gemini_client import GeminiClient
-from app.schemas.findings import CodeReviewResult
+from app.schemas.findings import (
+    CodeReviewResult,
+    FindingSource,
+)
 
 
 class BugReviewerError(Exception):
@@ -42,6 +45,10 @@ class BugReviewer:
             )
 
             self._validate_finding_locations(result, pr_context)
+
+            # Gemini is the source of every finding returned here.
+            for finding in result.findings:
+                finding.source = FindingSource.GEMINI
 
             return result
 

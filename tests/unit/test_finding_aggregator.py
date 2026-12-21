@@ -1,3 +1,4 @@
+
 import pytest
 
 from app.analysis.finding_aggregator import FindingAggregator
@@ -5,6 +6,7 @@ from app.schemas.findings import (
     CodeFinding,
     FindingCategory,
     FindingSeverity,
+    FindingSource,
 )
 
 
@@ -13,6 +15,7 @@ def sample_finding():
     return CodeFinding(
         title="Potential null value error",
         category=FindingCategory.BUG,
+        source=FindingSource.GEMINI,
         severity=FindingSeverity.MEDIUM,
         confidence=0.80,
         file_path="app/example.py",
@@ -132,3 +135,57 @@ def test_aggregate_normalizes_windows_paths(sample_finding):
     result = aggregator.aggregate([finding])
 
     assert result.findings[0].file_path == "app/example.py"
+
+
+def test_aggregate_preserves_single_source(sample_finding):
+    aggregator = FindingAggregator()
+
+    result = aggregator.aggregate([sample_finding])
+
+    assert result.findings[0].source == FindingSource.GEMINI
+    assert result.findings[0].sources == [FindingSource.GEMINI]
+
+
+def test_aggregate_merges_multiple_sources(sample_finding):
+    aggregator = FindingAggregator()
+
+    second_finding = sample_finding.model_copy(
+        update={
+            "source": FindingSource.SEMGREP,
+            "sources": [FindingSource.SEMGREP],
+        }
+    )
+
+    result = aggregator.aggregate([
+        sample_finding,
+        second_finding,
+    ])
+
+    assert len(result.findings) == 1
+    assert set(result.findings[0].sources) == {
+        FindingSource.GEMINI,
+        FindingSource.SEMGREP,
+    }
+
+
+def test_aggregate_removes_duplicate_sources(sample_finding):
+    aggregator = FindingAggregator()
+
+    second_finding = sample_finding.model_copy(
+        update={
+            "sources": [
+                FindingSource.GEMINI,
+                FindingSource.SEMGREP,
+            ]
+        }
+    )
+
+    result = aggregator.aggregate([
+        sample_finding,
+        second_finding,
+    ])
+
+    assert result.findings[0].sources == [
+        FindingSource.GEMINI,
+        FindingSource.SEMGREP,
+    ]

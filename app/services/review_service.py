@@ -1,8 +1,8 @@
-import asyncio
 import logging
 from pathlib import Path
 
 from app.agents.bug_reviewer import BugReviewer
+from app.agents.graph import build_review_graph
 from app.analysis.bandit_runner import BanditRunner
 from app.analysis.finding_aggregator import FindingAggregator
 from app.analysis.semgrep_runner import SemgrepRunner
@@ -16,7 +16,7 @@ class ReviewServiceError(Exception):
 
 
 class ReviewService:
-    """Coordinate AI and static analysis for a pull request."""
+    """Coordinate AI and static analysis using LangGraph."""
 
     def __init__(
         self,
@@ -30,12 +30,14 @@ class ReviewService:
         self.semgrep_runner = semgrep_runner or SemgrepRunner()
         self.aggregator = aggregator or FindingAggregator()
 
+        self.graph = build_review_graph()
+
     async def review(
         self,
         pr_context: dict,
         repo_root: str | Path,
     ) -> CodeReviewResult:
-        """Run Gemini, Bandit, and Semgrep on changed PR files."""
+        """Run the LangGraph pull request review workflow."""
 
         root = Path(repo_root).resolve()
 
@@ -45,53 +47,28 @@ class ReviewService:
             )
 
         try:
-            ai_result = await self.bug_reviewer.review(pr_context)
-
-            static_findings: list[CodeFinding] = []
-
+            # Validate every changed file before running the graph.
             for file_data in pr_context.get("files", []):
-                relative_path = Path(file_data["filename"])
-                target = (root / relative_path).resolve()
+                target = (root / file_data["filename"]).resolve()
 
                 if not target.is_relative_to(root):
                     raise ReviewServiceError(
                         "PR contains an invalid file path."
                     )
 
-                if not target.is_file():
-                    continue
+            initial_state = {
+                "pr_context": pr_context,
+                "repo_root": str(root),
+                "bug_reviewer": self.bug_reviewer,
+                "bandit_runner": self.bandit_runner,
+                "semgrep_runner": self.semgrep_runner,
+                "aggregator": self.aggregator,
+                "finding_policy": None
+            }
 
-                if target.suffix.lower() == ".py":
-                    bandit_findings = await asyncio.to_thread(
-                        self.bandit_runner.scan,
-                        target,
-                    )
+            final_state = await self.graph.ainvoke(initial_state)
 
-                    static_findings.extend(
-                        self._filter_added_line_findings(
-                            bandit_findings,
-                            file_data,
-                        )
-                    )
-
-                semgrep_findings = await asyncio.to_thread(
-                    self.semgrep_runner.scan,
-                    target,
-                )
-
-                static_findings.extend(
-                    self._filter_added_line_findings(
-                        semgrep_findings,
-                        file_data,
-                    )
-                )
-
-            all_findings = ai_result.findings + static_findings
-
-            return self.aggregator.aggregate(
-                all_findings,
-                repo_root=root,
-            )
+            return final_state["review_result"]
 
         except ReviewServiceError:
             raise
@@ -118,15 +95,11 @@ class ReviewService:
             for line in file_data.get("added_lines", [])
         }
 
-        filtered_findings = []
-
-        for finding in findings:
-            overlaps_added_line = any(
+        return [
+            finding
+            for finding in findings
+            if any(
                 finding.line_start <= line <= finding.line_end
                 for line in added_lines
             )
-
-            if overlaps_added_line:
-                filtered_findings.append(finding)
-
-        return filtered_findings
+        ]

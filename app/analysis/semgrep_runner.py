@@ -7,6 +7,7 @@ from app.schemas.findings import (
     CodeFinding,
     FindingCategory,
     FindingSeverity,
+    FindingSource,
 )
 
 
@@ -128,6 +129,7 @@ class SemgrepRunner:
                 "Semgrep finding",
             ),
             category=FindingCategory.SECURITY,
+            source=FindingSource.SEMGREP,
             severity=severity,
             confidence=confidence,
             file_path=issue.get("path", "unknown"),
