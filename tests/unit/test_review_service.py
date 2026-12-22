@@ -186,3 +186,57 @@ def test_filter_removes_findings_on_unchanged_lines(sample_finding):
     )
 
     assert result == []
+
+@pytest.mark.asyncio
+async def test_review_continues_when_gemini_is_unavailable(
+    tmp_path,
+    sample_finding,
+):
+    from app.agents.bug_reviewer import BugReviewerError
+
+    target = tmp_path / "example.py"
+    target.write_text(
+        "def example():\n    result = None\n",
+        encoding="utf-8",
+    )
+
+    bug_reviewer = MagicMock()
+    bug_reviewer.review = AsyncMock(
+        side_effect=BugReviewerError("Gemini returned HTTP 503.")
+    )
+
+    bandit_runner = MagicMock()
+    bandit_runner.scan.return_value = [sample_finding]
+
+    semgrep_runner = MagicMock()
+    semgrep_runner.scan.return_value = [sample_finding]
+
+    service = ReviewService(
+        bug_reviewer=bug_reviewer,
+        bandit_runner=bandit_runner,
+        semgrep_runner=semgrep_runner,
+    )
+
+    pr_context = {
+        "files": [
+            {
+                "filename": "example.py",
+                "added_lines": [
+                    {
+                        "line_number": 2,
+                        "content": "    result = None",
+                    }
+                ],
+            }
+        ]
+    }
+
+    result = await service.review(pr_context, tmp_path)
+
+    assert len(result.findings) == 1
+    assert "AI analysis unavailable" in result.summary
+    assert "HTTP 503" in result.summary
+
+    bug_reviewer.review.assert_awaited_once()
+    bandit_runner.scan.assert_called_once()
+    semgrep_runner.scan.assert_called_once()

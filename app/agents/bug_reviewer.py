@@ -1,5 +1,4 @@
-
-import json
+﻿import json
 
 from pydantic import ValidationError
 
@@ -46,9 +45,10 @@ class BugReviewer:
 
             self._validate_finding_locations(result, pr_context)
 
-            # Gemini is the source of every finding returned here.
+            # Keep primary and complete source attribution consistent.
             for finding in result.findings:
                 finding.source = FindingSource.GEMINI
+                finding.sources = [FindingSource.GEMINI]
 
             return result
 

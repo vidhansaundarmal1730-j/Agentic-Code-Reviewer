@@ -1,24 +1,40 @@
-import asyncio
+﻿import asyncio
+import logging
 from pathlib import Path
 
-from app.agents.bug_reviewer import BugReviewer
+from app.agents.bug_reviewer import BugReviewer, BugReviewerError
 from app.agents.state import ReviewState
 from app.analysis.bandit_runner import BanditRunner
 from app.analysis.finding_aggregator import FindingAggregator
 from app.analysis.finding_policy import FindingPolicy
 from app.analysis.semgrep_runner import SemgrepRunner
 
+logger = logging.getLogger(__name__)
+
 
 async def bug_analysis_node(state: ReviewState) -> dict:
-    """Run Gemini bug analysis."""
+    """Run Gemini bug analysis without blocking static analysis."""
 
     reviewer = state.get("bug_reviewer") or BugReviewer()
 
-    result = await reviewer.review(state["pr_context"])
+    try:
+        result = await reviewer.review(state["pr_context"])
 
-    return {
-        "ai_findings": result.findings,
-    }
+        return {
+            "ai_findings": result.findings,
+            "errors": [],
+        }
+
+    except BugReviewerError as exc:
+        logger.warning(
+            "Gemini analysis unavailable; continuing with static analysis: %s",
+            exc,
+        )
+
+        return {
+            "ai_findings": [],
+            "errors": [f"AI analysis unavailable: {exc}"],
+        }
 
 
 async def bandit_analysis_node(state: ReviewState) -> dict:
@@ -94,8 +110,7 @@ async def semgrep_analysis_node(state: ReviewState) -> dict:
 
 
 def aggregation_node(state: ReviewState) -> dict:
-    """Combine and deduplicate findings."""
-
+    """Combine findings and preserve analysis warnings."""
 
     aggregator = state.get("aggregator") or FindingAggregator()
     policy = state.get("finding_policy") or FindingPolicy()
@@ -112,6 +127,11 @@ def aggregation_node(state: ReviewState) -> dict:
         filtered_findings,
         repo_root=state.get("repo_root"),
     )
+
+    errors = state.get("errors", [])
+
+    if errors:
+        result.summary += " Partial review: " + " ".join(errors)
 
     return {
         "all_findings": result.findings,
