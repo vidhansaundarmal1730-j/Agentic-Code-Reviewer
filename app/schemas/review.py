@@ -91,3 +91,20 @@ class ReviewDetailResponse(ReviewHistoryItem):
     """Response model for one review with its findings."""
 
     findings: list[dict]
+
+
+class ReviewTaskResponse(BaseModel):
+    """Response after submitting a background review task."""
+
+    task_id: str
+    status: str
+    message: str
+
+
+class ReviewTaskStatusResponse(BaseModel):
+    """Response containing the current background task status."""
+
+    task_id: str
+    status: str
+    result: dict | None = None
+    error: str | None = None

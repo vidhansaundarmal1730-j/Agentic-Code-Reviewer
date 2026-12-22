@@ -1,11 +1,15 @@
 import json
 import logging
 
+from celery.result import AsyncResult
 from fastapi import APIRouter, Depends, HTTPException, Query
+from kombu.exceptions import OperationalError
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from app.analysis.context_builder import build_pr_context
+from app.celery_app import celery_app
+from app.config import get_settings
 from app.database.session import get_db
 from app.github.client import GitHubAPIError, GitHubClient
 from app.github.repository_manager import (
@@ -22,6 +26,8 @@ from app.schemas.review import (
     ReviewDetailResponse,
     ReviewHistoryItem,
     ReviewHistoryResponse,
+    ReviewTaskResponse,
+    ReviewTaskStatusResponse,
 )
 from app.services.publishing_service import (
     PublishingService,
@@ -31,6 +37,7 @@ from app.services.review_service import (
     ReviewService,
     ReviewServiceError,
 )
+from app.tasks.review_tasks import review_github_pull_request
 
 logger = logging.getLogger(__name__)
 
@@ -43,11 +50,11 @@ review_repository = ReviewRepository()
     "/github",
     response_model=PullRequestReviewResponse,
 )
-async def review_github_pull_request(
+async def review_github_pull_request_sync(
     request: PullRequestReviewRequest,
     db: Session = Depends(get_db),  # noqa: B008
 ) -> PullRequestReviewResponse:
-    """Review a GitHub pull request and save its results."""
+    """Review a GitHub pull request synchronously and save its results."""
 
     try:
         async with GitHubClient() as github:
@@ -75,9 +82,7 @@ async def review_github_pull_request(
                 )
 
             head_sha = pr_data["head"]["sha"]
-
             context = build_pr_context(pr_data, files)
-
             repository_manager = RepositoryManager()
 
             async with repository_manager.checkout(
@@ -139,6 +144,98 @@ async def review_github_pull_request(
         raise HTTPException(
             status_code=500,
             detail="Review completed, but saving it to the database failed.",
+        ) from exc
+
+
+@router.post(
+    "/github/tasks",
+    response_model=ReviewTaskResponse,
+    status_code=202,
+)
+def submit_background_review(
+    request: PullRequestReviewRequest,
+) -> ReviewTaskResponse:
+    """Submit a GitHub pull request review to the Celery worker."""
+
+    settings = get_settings()
+
+    if settings.redis_url is None:
+        raise HTTPException(
+            status_code=503,
+            detail="Background review service is unavailable because Redis is not configured.",
+        )
+
+    try:
+        task = review_github_pull_request.delay(
+            request.owner,
+            request.repo,
+            request.pull_number,
+        )
+
+        return ReviewTaskResponse(
+            task_id=task.id,
+            status="PENDING",
+            message="Pull request review has been queued successfully.",
+        )
+
+    except OperationalError as exc:
+        logger.exception("Could not submit background review task")
+        raise HTTPException(
+            status_code=503,
+            detail="Background review service is temporarily unavailable.",
+        ) from exc
+
+    except Exception as exc:
+        logger.exception("Unexpected error while submitting background review")
+        raise HTTPException(
+            status_code=503,
+            detail="Could not submit the background review task.",
+        ) from exc
+
+
+@router.get(
+    "/tasks/{task_id}",
+    response_model=ReviewTaskStatusResponse,
+)
+def get_background_review_status(
+    task_id: str,
+) -> ReviewTaskStatusResponse:
+    """Retrieve the status and result of a background review task."""
+
+    settings = get_settings()
+
+    if settings.redis_url is None:
+        raise HTTPException(
+            status_code=503,
+            detail="Background review service is unavailable because Redis is not configured.",
+        )
+
+    try:
+        task_result = AsyncResult(task_id, app=celery_app)
+        status = task_result.state
+
+        result = None
+        error = None
+
+        if status == "SUCCESS":
+            if isinstance(task_result.result, dict):
+                result = task_result.result
+
+        elif status == "FAILURE":
+            error = "Background review failed. Check worker logs for details."
+
+        return ReviewTaskStatusResponse(
+            task_id=task_id,
+            status=status,
+            result=result,
+            error=error,
+        )
+
+    except Exception as exc:
+        logger.exception("Could not retrieve background task status")
+        raise HTTPException(
+            status_code=503,
+            detail="Could not retrieve background task status.",
         ) from exc
 
 

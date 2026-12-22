@@ -1,5 +1,4 @@
-
-from functools import lru_cache
+﻿from functools import lru_cache
 
 from pydantic import SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -36,6 +35,9 @@ class Settings(BaseSettings):
 
     # Database
     database_url: SecretStr
+
+    # Redis
+    redis_url: SecretStr | None = None
 
     # Observability
     langsmith_tracing: bool = False
