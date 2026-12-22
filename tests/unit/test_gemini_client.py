@@ -1,7 +1,8 @@
-from types import SimpleNamespace
+﻿from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
+from google.genai import errors
 
 from app.llm.gemini_client import (
     GeminiClient,
@@ -101,3 +102,120 @@ async def test_generate_api_error(mock_gemini):
         match="Gemini request failed",
     ):
         await client.generate("Review this code")
+
+
+@pytest.mark.asyncio
+async def test_generate_retries_503_then_succeeds(mock_gemini):
+    mock_gemini.aio.models.generate_content.side_effect = [
+        errors.ServerError(
+            503,
+            {"error": {"message": "Temporarily unavailable"}},
+        ),
+        SimpleNamespace(text="Recovered response"),
+    ]
+
+    client = GeminiClient()
+
+    result = await client.generate("Review this code")
+
+    assert result == "Recovered response"
+    assert mock_gemini.aio.models.generate_content.await_count == 2
+
+    calls = mock_gemini.aio.models.generate_content.await_args_list
+    assert all(
+        call.kwargs["model"] == "gemini-test-primary"
+        for call in calls
+    )
+
+
+@pytest.mark.asyncio
+async def test_generate_falls_back_after_three_primary_503_attempts(
+    mock_gemini,
+):
+    mock_gemini.aio.models.generate_content.side_effect = [
+        errors.ServerError(
+            503,
+            {"error": {"message": "Primary temporarily unavailable"}},
+        ),
+        errors.ServerError(
+            503,
+            {"error": {"message": "Primary temporarily unavailable"}},
+        ),
+        errors.ServerError(
+            503,
+            {"error": {"message": "Primary temporarily unavailable"}},
+        ),
+        SimpleNamespace(text="Backup model response"),
+    ]
+
+    client = GeminiClient()
+
+    result = await client.generate("Review this code")
+
+    assert result == "Backup model response"
+    assert mock_gemini.aio.models.generate_content.await_count == 4
+
+    calls = mock_gemini.aio.models.generate_content.await_args_list
+
+    assert [
+        call.kwargs["model"] for call in calls
+    ] == [
+        "gemini-test-primary",
+        "gemini-test-primary",
+        "gemini-test-primary",
+        "gemini-test-escalation",
+    ]
+
+
+@pytest.mark.asyncio
+async def test_generate_fails_when_both_models_return_503(mock_gemini):
+    mock_gemini.aio.models.generate_content.side_effect = [
+        errors.ServerError(
+            503,
+            {"error": {"message": "Temporarily unavailable"}},
+        )
+        for _ in range(6)
+    ]
+
+    client = GeminiClient()
+
+    with pytest.raises(
+        GeminiClientError,
+        match="Both Gemini models failed",
+    ):
+        await client.generate("Review this code")
+
+    assert mock_gemini.aio.models.generate_content.await_count == 6
+
+    calls = mock_gemini.aio.models.generate_content.await_args_list
+
+    assert [
+        call.kwargs["model"] for call in calls
+    ] == [
+        "gemini-test-primary",
+        "gemini-test-primary",
+        "gemini-test-primary",
+        "gemini-test-escalation",
+        "gemini-test-escalation",
+        "gemini-test-escalation",
+    ]
+
+
+@pytest.mark.asyncio
+async def test_generate_does_not_retry_401(mock_gemini):
+    mock_gemini.aio.models.generate_content.side_effect = (
+        errors.ClientError(
+            401,
+            {"error": {"message": "Unauthenticated"}},
+        )
+    )
+
+    client = GeminiClient()
+
+    with pytest.raises(
+        GeminiClientError,
+        match="Gemini request failed",
+    ):
+        await client.generate("Review this code")
+
+    assert mock_gemini.aio.models.generate_content.await_count == 1
