@@ -82,73 +82,86 @@ flowchart TD
 
 ```text
 agentic-code-reviewer/
-├── app/
-│   ├── agents/
-│   │   ├── bug_reviewer.py
-│   │   ├── graph.py
-│   │   ├── nodes.py
-│   │   └── state.py
-│   ├── analysis/
-│   │   ├── bandit_runner.py
-│   │   ├── context_builder.py
-│   │   ├── diff_parser.py
-│   │   ├── finding_aggregator.py
-│   │   ├── finding_policy.py
-│   │   └── semgrep_runner.py
-│   ├── api/
-│   │   └── routes/
-│   │       └── reviews.py
-│   ├── database/
-│   │   ├── models.py
-│   │   └── session.py
-│   ├── github/
-│   │   ├── client.py
-│   │   └── repository_manager.py
-│   ├── llm/
-│   │   └── gemini_client.py
-│   ├── repositories/
-│   │   └── review_repository.py
-│   ├── schemas/
-│   │   ├── findings.py
-│   │   └── review.py
-│   ├── services/
-│   │   ├── publishing_service.py
-│   │   └── review_service.py
-│   ├── tasks/
-│   │   └── review_tasks.py
-│   ├── celery_app.py
-│   ├── config.py
-│   ├── logging_config.py
-│   ├── main.py
-│   └── redis_client.py
-├── migrations/
-│   ├── versions/
-│   └── env.py
-├── scripts/
-│   ├── analyze_live_pr_diff.py
-│   ├── build_live_pr_context.py
-│   ├── test_gemini.py
-│   └── test_live_github_pr.py
-├── evaluation/
-│   ├── benchmarks/
-│   └── dataset/
-├── tests/
-│   ├── e2e/
-│   ├── integration/
-│   └── unit/
-├── .github/
-│   └── workflows/
-│       └── ci.yml
-├── docker/
-├── docs/
-├── .dockerignore
-├── .env.example
-├── .gitignore
-├── Dockerfile
-├── compose.yaml
-├── alembic.ini
-├── pyproject.toml
-└── README.md
+|
++-- app/
+|   +-- agents/
+|   |   +-- bug_reviewer.py
+|   |   +-- graph.py
+|   |   +-- nodes.py
+|   |   +-- state.py
+|   |
+|   +-- analysis/
+|   |   +-- bandit_runner.py
+|   |   +-- context_builder.py
+|   |   +-- diff_parser.py
+|   |   +-- finding_aggregator.py
+|   |   +-- finding_policy.py
+|   |   +-- semgrep_runner.py
+|   |
+|   +-- api/
+|   |   +-- routes/
+|   |       +-- reviews.py
+|   |
+|   +-- database/
+|   |   +-- models.py
+|   |   +-- session.py
+|   |
+|   +-- github/
+|   |   +-- client.py
+|   |   +-- repository_manager.py
+|   |
+|   +-- llm/
+|   |   +-- gemini_client.py
+|   |
+|   +-- repositories/
+|   |   +-- review_repository.py
+|   |
+|   +-- schemas/
+|   |   +-- findings.py
+|   |   +-- review.py
+|   |
+|   +-- services/
+|   |   +-- publishing_service.py
+|   |   +-- review_service.py
+|   |
+|   +-- tasks/
+|   |   +-- review_tasks.py
+|   |
+|   +-- celery_app.py
+|   +-- config.py
+|   +-- logging_config.py
+|   +-- main.py
+|   +-- redis_client.py
+|
++-- migrations/
+|   +-- versions/
+|   +-- env.py
+|   +-- script.py.mako
+|
++-- scripts/
+|   +-- analyze_live_pr_diff.py
+|   +-- build_live_pr_context.py
+|   +-- test_gemini.py
+|   +-- test_live_github_pr.py
+|
++-- tests/
+|   +-- integration/
+|   +-- unit/
+|
++-- .github/
+|   +-- workflows/
+|       +-- ci.yml
+|
++-- .dockerignore
++-- .env.example
++-- .gitignore
++-- LICENSE
++-- Dockerfile
++-- compose.yaml
++-- alembic.ini
++-- pyproject.toml
++-- review_demo.py
++-- README.md
 ```
 
 ## Prerequisites
@@ -167,8 +180,8 @@ agentic-code-reviewer/
 #### 1. Clone the repository
 
 ```bash
-git clone <repository-url>
-cd agentic-code-reviewer
+git clone https://github.com/vidhansaundarmal1730-j/Agentic-Code-Reviewer.git
+cd Agentic-Code-Reviewer
 ```
 
 #### 2. Create a virtual environment
@@ -195,7 +208,7 @@ python -m pip install -e ".[dev]"
 Copy-Item .env.example .env
 ```
 
-Configure your local `.env` file:
+Configure your local `.env` file with your credentials and settings:
 
 ```env
 APP_NAME=Agentic Code Reviewer
@@ -220,6 +233,8 @@ LANGSMITH_PROJECT=agentic-code-reviewer
 ```
 
 Keep `.env` private. Never commit API keys, tokens, or database credentials.
+
+LangSmith tracing is optional and is not required to run the application.
 
 #### 5. Set up PostgreSQL
 
@@ -550,4 +565,4 @@ Workflow configuration:
 
 ## License
 
-See the repository's `LICENSE` file for licensing terms.
+This project is licensed under the MIT License. See the [LICENSE](LICENSE) file for details.
