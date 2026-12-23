@@ -1,4 +1,5 @@
-﻿from functools import lru_cache
+﻿
+from functools import lru_cache
 
 from pydantic import SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -28,6 +29,10 @@ class Settings(BaseSettings):
     gemini_api_key: SecretStr | None = None
     gemini_primary_model: str | None = None
     gemini_escalation_model: str | None = None
+
+    # RAG embeddings
+    gemini_embedding_model: str = "gemini-embedding-001"
+    rag_embedding_dimensions: int = 768
 
     # GitHub
     github_token: SecretStr | None = None
